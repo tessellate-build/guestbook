@@ -1,0 +1,53 @@
+// The guestbook starter: a page that lists who signed, and a form that
+// signs it through a `server fn` writing to SQLite (src/book.tess). The
+// form posts to that `server fn`, so it works without JavaScript too.
+
+import { entries, sign, Entry, Signed } from "./book.tess"
+
+// What the form's action answered, or `null` before it has.
+fn signed(result: dynamic): Signed? {
+  if result?.ok == true { result.value as? Signed } else { null }
+}
+
+component Book() {
+  state first = await entries()
+  <form action={sign}>
+    <input name="name" placeholder="Your name"/>
+    <input name="message" placeholder="A message"/>
+    <button>Sign</button>
+    if signed(action.result)?.problem != null {
+      <p id="problem">{signed(action.result)!.problem!}</p>
+    }
+    <List entries={signed(action.result)?.entries ?? first}/>
+  </form>
+}
+
+component List(entries: Entry[]) {
+  if entries.length == 0 {
+    <p id="empty">Nobody has signed yet.</p>
+  } else {
+    <ul>
+      for entry of entries key entry.id {
+        <li><strong>{entry.name}</strong> {entry.message}</li>
+      }
+    </ul>
+  }
+}
+
+/// The guestbook's one page.
+export component App(url: string) {
+  <main>
+    <h1>Guestbook</h1>
+    suspend {
+      <Book/>
+    } fallback {
+      <p>Opening the book…</p>
+    }
+  </main>
+}
+
+test "an empty book says nobody has signed" {
+  let t = render <List entries={[]}/>
+  let page = await t.serverRender({ url: "/" })
+  assert(page.html.includes("Nobody has signed yet."))
+}

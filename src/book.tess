@@ -1,0 +1,52 @@
+// The guestbook's table, in SQLite through Node's own `node:sqlite`.
+// GUESTBOOK_DB names the database file; without it the book lives in
+// memory and is empty again when the server restarts.
+
+import { DatabaseSync } from "node:sqlite"
+import { env } from "tessellate:server"
+
+/// One signature: its number, who signed, and what they wrote.
+export type Entry = { id: int, name: string, message: string }
+
+/// What signing answers: why it signed nothing, or `null`, and the book.
+export type Signed = { problem: string?, entries: Entry[] }
+
+server let opened: dynamic = null
+
+server fn db(): dynamic {
+  if opened == null {
+    let path = env("GUESTBOOK_DB")
+    opened = new DatabaseSync(path != null ? path.reveal() : ":memory:") as dynamic
+    discard opened.exec("create table if not exists entries (id integer primary key, name text not null, message text not null)")
+  }
+  opened
+}
+
+/// The signatures, newest first.
+export server fn entries(): Entry[] {
+  db().prepare("select id, name, message from entries order by id desc").all() as! Entry[]
+}
+
+/// Signs the book as `name` with `message`.
+export server fn signBook(name: string, message: string): Signed {
+  if name.trim() == "" || message.trim() == "" {
+    return { problem: "Write your name and a message.", entries: entries() }
+  }
+  discard db().prepare("insert into entries (name, message) values (?, ?)").run(name.trim(), message.trim())
+  { problem: null, entries: entries() }
+}
+
+/// Signs the book from its form (§49), with JavaScript on or off.
+export server fn sign(form: FormData<{ name?: string, message?: string }>): Signed {
+  signBook(form.name ?? "", form.message ?? "")
+}
+
+server test "signing adds an entry, newest first, and a blank form adds none" {
+  assert(signBook(" Ada ", "First!").problem == null)
+  assert(signBook("Grace", "Second.").problem == null)
+  let blank = signBook("", "nobody")
+  assert(blank.problem == "Write your name and a message.")
+  assert(blank.entries.length == 2)
+  assert(blank.entries[0]!.name == "Grace")
+  assert(blank.entries[1]!.name == "Ada")
+}
